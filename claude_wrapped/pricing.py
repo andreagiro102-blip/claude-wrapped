@@ -12,7 +12,7 @@ import re
 # USD per million tokens: (input, output, cache read).
 # Cache writes are billed on the input price: 1.25x for the 5-minute TTL,
 # 2x for the 1-hour TTL (Claude Code's default for its main conversation).
-PRICES_UPDATED = "2026-11"
+PRICES_UPDATED = "2026-12"
 PRICES = {
     "claude-opus-4-6": (5, 25, 0.50),
     "claude-opus-4-7": (5, 25, 0.50),
@@ -21,10 +21,18 @@ PRICES = {
     "claude-opus-5-5": (4, 20, 0.20),
     "claude-fable-5": (10, 50, 1.00),
     "claude-fable-5-1": (10, 50, 0.25),
+    "claude-fable-5-2": (8, 40, 0.20),
     "claude-sonnet-4-5": (3, 15, 0.30),
     "claude-sonnet-4-6": (3, 15, 0.30),
     "claude-sonnet-5": (2, 10, 0.20),
+    "claude-sonnet-5-5": (2, 10, 0.10),
     "claude-haiku-4-5": (1, 5, 0.10),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01),
+}
+# Whole-request rates when total input tokens (input + cache_read + cache_write)
+# exceed the threshold: model -> (threshold, (input, output, cache_read)).
+LONG_CONTEXT = {
+    "claude-haiku-5-5": (100_000, (0.50, 2.50, 0.05)),
 }
 CACHE_WRITE_5M, CACHE_WRITE_1H = 1.25, 2.0
 
@@ -37,24 +45,31 @@ def load_prices(path: str | None = None) -> dict:
     return table
 
 
-def price_for(model: str, table: dict):
+def price_for(model: str, table: dict, prompt_tokens: int = 0):
     """Exact match, then without a date suffix (-20251001).
 
     No prefix matching on purpose: "claude-sonnet-5-5" must NOT silently get the
     price of "claude-sonnet-5". Unknown models are reported as unpriced instead.
     """
-    if model in table:
-        return table[model]
-    return table.get(re.sub(r"-\d{8}$", "", model))
+    key = model if model in table else re.sub(r"-\d{8}$", "", model)
+    p = table.get(key)
+    if p is None:
+        return None
+    if prompt_tokens and p == PRICES.get(key) and key in LONG_CONTEXT:
+        limit, long_p = LONG_CONTEXT[key]
+        if prompt_tokens > limit:
+            return long_p
+    return p
 
 
 def message_cost(msg, table: dict):
     """(cost in USD, saved by cache reads) for one message, or (None, 0) if unpriced."""
-    p = price_for(msg.model, table)
+    t = msg.tokens
+    prompt_tokens = t["input"] + t["cache_read"] + t["cache_write"]
+    p = price_for(msg.model, table, prompt_tokens)
     if p is None:
         return None, 0.0
     pin, pout, pread = p
-    t = msg.tokens
     cw5 = min(msg.cache_write_5m, t["cache_write"])
     cw1h = t["cache_write"] - cw5
     usd = (t["input"] * pin + t["output"] * pout + t["cache_read"] * pread

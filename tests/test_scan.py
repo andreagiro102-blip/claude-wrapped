@@ -103,6 +103,42 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(s["api_usd"], 0)
         self.assertIn("claude-opus-5-9", s["unpriced"])
 
+    def test_fable_5_2_sonnet_5_5_and_haiku_5_5_pricing(self):
+        proj = os.path.join(self.tmp.name, "projects", "-home-me-code-my-app")
+        long_usage = {"input_tokens": 1000, "output_tokens": 200, "cache_read_input_tokens": 100_000,
+                      "cache_creation_input_tokens": 100, "cache_creation": {"ephemeral_5m_input_tokens": 0}}
+        self.write(os.path.join(proj, "s4.jsonl"), [
+            assistant("c1", "msg_f52", "2026-12-01T09:00:00Z", {"type": "text", "text": "hi"},
+                      model="claude-fable-5-2", sid="s4"),
+            assistant("c2", "msg_s55", "2026-12-01T09:01:00Z", {"type": "text", "text": "hi"},
+                      model="claude-sonnet-5-5", sid="s4"),
+            assistant("c3", "msg_h55_short", "2026-12-01T09:02:00Z", {"type": "text", "text": "hi"},
+                      model="claude-haiku-5-5", sid="s4"),
+            assistant("c4", "msg_h55_long", "2026-12-01T09:03:00Z", {"type": "text", "text": "hi"},
+                      usage=long_usage, model="claude-haiku-5-5-20261101", sid="s4"),
+        ])
+        s = build(scan(self.tmp.name), load_prices(), since=date(2026, 12, 1))
+        self.assertEqual(s["unpriced"], {})
+        by_m = {m["model"]: m["usd"] for m in s["models"]}
+        # fable-5-2: (10*8 + 200*40 + 1000*0.20 + 100*8*2) / 1e6 = 0.00988
+        self.assertAlmostEqual(by_m["claude-fable-5-2"], 0.00988)
+        # sonnet-5-5: (10*2 + 200*10 + 1000*0.10 + 100*2*2) / 1e6 = 0.00252
+        self.assertAlmostEqual(by_m["claude-sonnet-5-5"], 0.00252)
+        # haiku-5-5 <=100K: (10*0.10 + 200*0.50 + 1000*0.01 + 100*0.10*2) / 1e6 = 0.000131
+        self.assertAlmostEqual(by_m["claude-haiku-5-5"], 0.000131)
+        # haiku-5-5 >100K: (1000*0.50 + 200*2.50 + 100000*0.05 + 100*0.50*2) / 1e6 = 0.0061
+        self.assertAlmostEqual(by_m["claude-haiku-5-5-20261101"], 0.0061)
+
+    def test_custom_prices_override_long_context_tier(self):
+        from claude_wrapped.pricing import price_for
+        table = load_prices()
+        # exact 100K boundary stays on standard tier; 100_001 switches to long-context tier
+        self.assertEqual(price_for("claude-haiku-5-5", table, 100_000), (0.10, 0.50, 0.01))
+        self.assertEqual(price_for("claude-haiku-5-5", table, 100_001), (0.50, 2.50, 0.05))
+        # user override via --prices is not clobbered by built-in LONG_CONTEXT
+        custom = {**table, "claude-haiku-5-5": (0.20, 1.00, 0.02)}
+        self.assertEqual(price_for("claude-haiku-5-5", custom, 150_000), (0.20, 1.00, 0.02))
+
     def test_every_bar_has_hover_numbers(self):
         html = render(build(scan(self.tmp.name), load_prices()))
         # 24 hours + 7 weekdays + the day-by-day timeline (drawn twice: wide and narrow)
