@@ -7,6 +7,7 @@ import os
 import sys
 import webbrowser
 from datetime import date
+from pathlib import Path
 
 from . import __version__
 from .pdf import html_to_pdf
@@ -42,15 +43,28 @@ def main(argv=None) -> int:
 
     since, until = a.since, a.until
     if a.year:
-        since, until = since or date(a.year, 1, 1), until or date(a.year, 12, 31)
+        try:
+            since, until = since or date(a.year, 1, 1), until or date(a.year, 12, 31)
+        except ValueError:
+            print(f"Invalid --year: {a.year}", file=sys.stderr)
+            return 1
+    if since and until and since > until:
+        print(f"--since ({since}) cannot be after --until ({until})", file=sys.stderr)
+        return 1
 
     if not os.path.isdir(os.path.join(a.claude_dir, "projects")):
         print(f"No Claude Code logs found in {a.claude_dir}/projects", file=sys.stderr)
         return 1
 
+    try:
+        prices = load_prices(a.prices)
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Could not load --prices file: {e}", file=sys.stderr)
+        return 1
+
     sc = scan(a.claude_dir)
     try:
-        s = build(sc, load_prices(a.prices), since, until, a.hide_projects)
+        s = build(sc, prices, since, until, a.hide_projects)
     except NoData as e:
         print(e, file=sys.stderr)
         return 1
@@ -59,9 +73,12 @@ def main(argv=None) -> int:
         print(json.dumps(s, default=str, indent=2))
         return 0
 
-    with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write(render(s))
     path = os.path.abspath(a.out)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(render(s))
     print(f"Read {sc.files} log files, {s['messages']:,} assistant messages "
           f"({s['period']['start']} to {s['period']['end']}).")   # ASCII only: Windows consoles are cp1252
     print(f"Report: {path}")
@@ -80,7 +97,7 @@ def main(argv=None) -> int:
         print(f"\nNo price for: {', '.join(sorted(s['unpriced']))} (tokens counted, cost not). See --prices.")
 
     if not a.no_open:
-        webbrowser.open(f"file://{path}")
+        webbrowser.open(Path(path).as_uri())
     return 0
 
 

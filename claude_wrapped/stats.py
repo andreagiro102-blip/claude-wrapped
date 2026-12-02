@@ -84,7 +84,7 @@ def build(sc: Scan, prices: dict, since: date | None = None, until: date | None 
                              "active_min": _active_minutes(ev)})
     longest = max(sessions, key=lambda s: s["active_min"], default=None)
 
-    ranked = sorted(projects.items(), key=lambda kv: kv[1]["usd"] or kv[1]["tokens"], reverse=True)
+    ranked = sorted(projects.items(), key=lambda kv: (kv[1]["usd"], kv[1]["tokens"]), reverse=True)
     alias = {name: (f"Project {i + 1}" if hide_projects else name) for i, (name, _) in enumerate(ranked)}
     top_projects = [{"name": alias[name], "tokens": p["tokens"], "usd": p["usd"],
                      "sessions": len(p["sessions"])} for name, p in ranked[:6]]

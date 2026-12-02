@@ -153,6 +153,42 @@ class ScanTest(unittest.TestCase):
             err = pdf.html_to_pdf(__file__, os.path.join(self.tmp.name, "x.pdf"))
         self.assertIn("Save as PDF", err)
 
+    def test_unpriced_project_sorts_below_priced_and_shows_tokens(self):
+        proj2 = os.path.join(self.tmp.name, "projects", "-home-me-code-unpriced-proj")
+        os.makedirs(proj2)
+        big_usage = {"input_tokens": 500_000, "output_tokens": 500_000, "cache_read_input_tokens": 0,
+                     "cache_creation_input_tokens": 0, "cache_creation": {"ephemeral_5m_input_tokens": 0}}
+        msg = assistant("u9", "msg_unp", "2026-05-05T10:00:00Z", {"type": "text", "text": "hi"},
+                        usage=big_usage, model="claude-future-99", sid="s9")
+        msg["cwd"] = "/home/me/code/unpriced-proj"
+        self.write(os.path.join(proj2, "s9.jsonl"), [msg])
+        s = build(scan(self.tmp.name), load_prices())
+        self.assertEqual(s["projects"][0]["name"], "my-app")
+        self.assertEqual(s["projects"][1]["name"], "unpriced-proj")
+        html = render(s)
+        self.assertIn("1.0M tok", html)
+        self.assertIn("1.0M tokens, no price", html)
+
+    def test_month_chart_includes_empty_gap_months(self):
+        proj = os.path.join(self.tmp.name, "projects", "-home-me-code-my-app")
+        self.write(os.path.join(proj, "s_aug.jsonl"), [
+            assistant("m8", "msg_aug", "2026-08-10T10:00:00Z", {"type": "text", "text": "hi"}, sid="s8")
+        ])
+        html = render(build(scan(self.tmp.name), load_prices()))
+        self.assertIn('data-t="June 2026"', html)
+        self.assertIn('data-t="July 2026"', html)
+
+    def test_cli_validates_prices_and_creates_output_dir(self):
+        from claude_wrapped.cli import main
+        bad_prices = os.path.join(self.tmp.name, "bad.json")
+        with open(bad_prices, "w", encoding="utf-8") as fh:
+            json.dump({"claude-opus-5": [1, 2]}, fh)
+        self.assertEqual(main(["--claude-dir", self.tmp.name, "--prices", bad_prices, "--no-open"]), 1)
+
+        out_html = os.path.join(self.tmp.name, "nested", "out.html")
+        self.assertEqual(main(["--claude-dir", self.tmp.name, "-o", out_html, "--no-open"]), 0)
+        self.assertTrue(os.path.isfile(out_html))
+
 
 if __name__ == "__main__":
     unittest.main()
