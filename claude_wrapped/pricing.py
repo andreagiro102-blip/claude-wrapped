@@ -41,7 +41,16 @@ def load_prices(path: str | None = None) -> dict:
     table = dict(PRICES)
     if path:
         with open(path, encoding="utf-8") as fh:
-            table.update({k: tuple(v) for k, v in json.load(fh).items()})
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            raise ValueError("expected a JSON object mapping model names to [input, output, cache_read]")
+        for k, v in raw.items():
+            if not isinstance(v, list) or len(v) not in (3, 4):
+                raise ValueError(
+                    f"invalid price entry for {k!r}: expected [input, output, cache_read] "
+                    "or [input, output, cache_read, cache_write]"
+                )
+            table[k] = tuple(float(x) for x in v)
     return table
 
 
