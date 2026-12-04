@@ -153,6 +153,35 @@ class ScanTest(unittest.TestCase):
             err = pdf.html_to_pdf(__file__, os.path.join(self.tmp.name, "x.pdf"))
         self.assertIn("Save as PDF", err)
 
+    def test_extra_archetypes_four_tuple_prices_and_share_card_privacy(self):
+        from claude_wrapped.archetype import pick_archetype
+        base = {"night_share": 0.05, "morning_share": 0.1, "weekend_share": 0.2, "subagent_share": 0.05,
+                "avg_session_min": 30, "tool_calls_per_prompt": 5, "longest_streak_days": 4,
+                "models_used": 2, "active_days": 12}
+        self.assertEqual(pick_archetype({**base, "morning_share": 0.45})[0], "The Early Bird")
+        self.assertEqual(pick_archetype({**base, "subagent_share": 0.35})[0], "The Orchestrator")
+        self.assertEqual(pick_archetype({**base, "longest_streak_days": 21})[0], "The Streak Keeper")
+        self.assertEqual(pick_archetype({**base, "models_used": 6})[0], "The Polyglot")
+
+        p_file = os.path.join(self.tmp.name, "prices.json")
+        with open(p_file, "w", encoding="utf-8") as fh:
+            json.dump({"claude-opus-5": [5.0, 25.0, 0.5, 7.5]}, fh)
+        s_custom = build(scan(self.tmp.name), load_prices(p_file))
+        # 10*5 + 200*25 + 1000*0.5 + 100*7.5 = 6300 / 1e6
+        self.assertAlmostEqual(s_custom["api_usd"], 0.0063, places=6)
+
+        s = build(scan(self.tmp.name), load_prices())
+        self.assertIn("pace", s)
+        html = render(s)
+        self.assertIn('id="share-modal"', html)
+        self.assertIn('class="btn icon theme-btn"', html)
+        marker = '<script id="wrapped-data" type="application/json">'
+        start = html.index(marker) + len(marker)
+        end = html.index("</script>", start)
+        payload = json.loads(html[start:end])
+        self.assertNotIn("my-app", json.dumps(payload))
+        self.assertEqual(payload["brand"], "Claude Code Wrapped")
+
 
 if __name__ == "__main__":
     unittest.main()

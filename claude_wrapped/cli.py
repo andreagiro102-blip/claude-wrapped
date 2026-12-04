@@ -11,7 +11,7 @@ from datetime import date
 from . import __version__
 from .pdf import html_to_pdf
 from .pricing import load_prices
-from .render import render
+from .render import big, model_name, render, usd
 from .scan import default_claude_dir, retention_days, scan
 from .stats import NoData, build
 
@@ -62,8 +62,15 @@ def main(argv=None) -> int:
     with open(a.out, "w", encoding="utf-8") as fh:
         fh.write(render(s))
     path = os.path.abspath(a.out)
-    print(f"Read {sc.files} log files, {s['messages']:,} assistant messages "
-          f"({s['period']['start']} to {s['period']['end']}).")   # ASCII only: Windows consoles are cp1252
+    print(f"Claude Code Wrapped ({s['period']['start']} to {s['period']['end']})")   # ASCII only: Windows cp1252
+    print(f"  Log files   : {sc.files:,} ({s['messages']:,} assistant messages)")
+    cost_part = f" | {usd(s['api_usd'])} API-equivalent" if s["api_usd"] > 0 else ""
+    print(f"  Tokens      : {big(s['tokens']['total'])}{cost_part} ({s['cache_hit_rate']:.0%} cache hit)")
+    print(f"  Activity    : {s['active_days']:,} days | {s['prompts']:,} prompts | {s['active_hours']:,.0f}h active | {s['streak']['days']}d streak")
+    if s["archetype"]:
+        print(f"  Personality : {s['archetype'][0]} ({s['archetype'][1]})")
+    if s["models"]:
+        print(f"  Top model   : {model_name(s['models'][0]['model'])}")
     print(f"Report: {path}")
     if a.pdf is not None:
         pdf = a.pdf or os.path.splitext(path)[0] + ".pdf"

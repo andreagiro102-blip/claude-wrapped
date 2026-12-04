@@ -69,10 +69,15 @@ def message_cost(msg, table: dict):
     p = price_for(msg.model, table, prompt_tokens)
     if p is None:
         return None, 0.0
-    pin, pout, pread = p
-    cw5 = min(msg.cache_write_5m, t["cache_write"])
-    cw1h = t["cache_write"] - cw5
-    usd = (t["input"] * pin + t["output"] * pout + t["cache_read"] * pread
-           + cw5 * pin * CACHE_WRITE_5M + cw1h * pin * CACHE_WRITE_1H) / 1e6
+    if len(p) >= 4:
+        pin, pout, pread, pwrite = p[0], p[1], p[2], p[3]
+        usd = (t["input"] * pin + t["output"] * pout + t["cache_read"] * pread
+               + t["cache_write"] * pwrite) / 1e6
+    else:
+        pin, pout, pread = p
+        cw5 = min(msg.cache_write_5m, t["cache_write"])
+        cw1h = t["cache_write"] - cw5
+        usd = (t["input"] * pin + t["output"] * pout + t["cache_read"] * pread
+               + cw5 * pin * CACHE_WRITE_5M + cw1h * pin * CACHE_WRITE_1H) / 1e6
     saved = t["cache_read"] * (pin - pread) / 1e6
     return usd, saved
